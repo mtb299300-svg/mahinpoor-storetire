@@ -1,0 +1,32 @@
+import { useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import { useApp } from "@/context/AppContext";
+import Crud from "./Crud";
+
+const L = ({ t, children }: { t: string; children: React.ReactNode }) => <label className="block text-sm font-bold">{t}{children}</label>;
+const cls = "mt-1 h-10 w-full rounded-xl border bg-white px-3 font-normal";
+export default function Settings() {
+  const { toast } = useApp(); const [tab, setTab] = useState("store");
+  const [store, setStore] = useState({ name: "", phone: "", email: "", address: "", logo_url: "" }); const [tax, setTax] = useState({ rate: 0 }); const [gw, setGw] = useState({ active: "online", sandbox: true });
+  const [people, setPeople] = useState<{ id: string; full_name: string | null; mobile: string | null }[]>([]); const [roles, setRoles] = useState<{ user_id: string; role: string }[]>([]); const [nu, setNu] = useState({ id: "", role: "admin" });
+  useEffect(() => {
+    supabase.from("site_settings").select("*").then(({ data }) => (data ?? []).forEach((r) => { if (r.key === "store") setStore((s) => ({ ...s, ...r.value })); if (r.key === "tax") setTax(r.value); if (r.key === "gateway_config") setGw((s) => ({ ...s, ...r.value })); }));
+    supabase.from("profiles").select("id,full_name,mobile").then(({ data }) => setPeople(data ?? [])); loadRoles();
+  }, []); // eslint-disable-line
+  const loadRoles = () => supabase.from("user_roles").select("user_id,role").then(({ data }) => setRoles(data ?? []));
+  const save = async (key: string, value: unknown) => { const { error } = await supabase.from("site_settings").upsert({ key, value, updated_at: new Date().toISOString() }); toast(error ? error.message : "ذخیره شد"); };
+  const tabs = [["store", "فروشگاه"], ["shipping", "ارسال"], ["payment", "درگاه پرداخت"], ["tax", "مالیات و فاکتور"], ["admins", "مدیران و نقش‌ها"]];
+  return (<div className="space-y-4"><h1 className="text-xl font-bold">تنظیمات</h1><div className="flex flex-wrap gap-2">{tabs.map(([k, t]) => <button key={k} onClick={() => setTab(k)} className={`rounded-xl px-4 py-2 text-sm font-bold ${tab === k ? "bg-ink text-white" : "bg-white"}`}>{t}</button>)}</div>
+    {tab === "store" && <div className="max-w-lg space-y-3 rounded-2xl bg-white p-5">{(["name:نام فروشگاه", "logo_url:آدرس لوگو", "phone:تلفن تماس", "email:ایمیل", "address:نشانی"] as const).map((x) => { const [k, l] = x.split(":"); return <L key={k} t={l}><input className={cls} value={store[k as keyof typeof store] ?? ""} onChange={(e) => setStore({ ...store, [k]: e.target.value })} /></L>; })}<button onClick={() => save("store", store)} className="rounded-xl bg-brand px-6 py-2 font-bold text-white">ذخیره</button></div>}
+    {tab === "shipping" && <Crud table="shipping_methods" title="روش‌های ارسال" order="sort_order" fields={[{ key: "name", label: "نام روش" }, { key: "cost", label: "هزینه (تومان)", type: "number" }, { key: "free_over", label: "ارسال رایگان بالای (تومان)", type: "number", def: "" }, { key: "eta_text", label: "زمان تحویل تخمینی" }, { key: "sort_order", label: "ترتیب", type: "number" }, { key: "is_active", label: "فعال", type: "bool" }]} transform={(r) => { const { destinations, ...x } = r; void destinations; return x; }} />}
+    {tab === "payment" && <div className="max-w-lg space-y-3 rounded-2xl bg-white p-5"><L t="درگاه فعال"><select className={cls} value={gw.active} onChange={(e) => setGw({ ...gw, active: e.target.value })}><option value="online">پرداخت آنلاین (زرین‌پال)</option><option value="snappay">اسنپ‌پی (پرداخت اقساطی)</option></select></L>
+      <label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" className="accent-[#FF6B00]" checked={gw.sandbox} onChange={(e) => setGw({ ...gw, sandbox: e.target.checked })} />حالت آزمایشی (Sandbox)</label>
+      <p className="rounded-xl bg-amber-50 p-3 text-xs leading-7 text-amber-900">کلیدهای درگاه هرگز در پنل یا دیتابیس ذخیره نمی‌شوند؛ فقط با دستور <code dir="ltr">supabase secrets set ZARINPAL_MERCHANT_ID=… SNAPPPAY_CLIENT_ID=… SNAPPPAY_CLIENT_SECRET=… SNAPPPAY_USERNAME=… SNAPPPAY_PASSWORD=…</code> تنظیم می‌شوند. برای اسنپ‌پی همچنین IP سرور باید توسط تیم فنی اسنپ‌پی تأیید (whitelist) شود. تا زمان تنظیم، پرداخت واقعی فعال نیست.</p>
+      <button onClick={() => save("gateway_config", { ...gw, online: { enabled: true }, snappay: { enabled: true } })} className="rounded-xl bg-brand px-6 py-2 font-bold text-white">ذخیره</button></div>}
+    {tab === "tax" && <div className="max-w-lg space-y-3 rounded-2xl bg-white p-5"><L t="نرخ مالیات بر ارزش افزوده (درصد؛ ۰ = غیرفعال)"><input type="number" min={0} max={30} className={cls} value={tax.rate} onChange={(e) => setTax({ rate: Number(e.target.value) })} /></L><button onClick={() => save("tax", tax)} className="rounded-xl bg-brand px-6 py-2 font-bold text-white">ذخیره</button></div>}
+    {tab === "admins" && <div className="max-w-2xl space-y-4 rounded-2xl bg-white p-5"><p className="text-xs text-zinc-500">فقط super_admin می‌تواند نقش‌ها را تغییر دهد (اعمال‌شده با RLS).</p>
+      <ul className="space-y-2 text-sm">{roles.map((r) => <li key={r.user_id + r.role} className="flex justify-between rounded-xl bg-mist p-3"><span>{people.find((p) => p.id === r.user_id)?.full_name ?? r.user_id.slice(0, 8)} — <b>{r.role}</b></span><button className="text-red-600" onClick={async () => { const { error } = await supabase.from("user_roles").delete().eq("user_id", r.user_id).eq("role", r.role); toast(error ? "مجاز نیستید" : "حذف شد"); loadRoles(); }}>حذف</button></li>)}</ul>
+      <div className="flex flex-wrap gap-2"><select aria-label="کاربر" className={cls + " w-64"} value={nu.id} onChange={(e) => setNu({ ...nu, id: e.target.value })}><option value="">انتخاب کاربر…</option>{people.map((p) => <option key={p.id} value={p.id}>{p.full_name} {p.mobile}</option>)}</select>
+        <select aria-label="نقش" className={cls + " w-48"} value={nu.role} onChange={(e) => setNu({ ...nu, role: e.target.value })}>{["admin", "order_manager", "content_manager", "super_admin"].map((r) => <option key={r}>{r}</option>)}</select>
+        <button onClick={async () => { if (!nu.id) return; const { error } = await supabase.from("user_roles").insert({ user_id: nu.id, role: nu.role }); toast(error ? "مجاز نیستید یا تکراری است" : "نقش افزوده شد"); loadRoles(); }} className="rounded-xl bg-brand px-5 font-bold text-white">افزودن</button></div></div>}</div>);
+}
